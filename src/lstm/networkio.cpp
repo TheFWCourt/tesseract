@@ -936,12 +936,14 @@ void NetworkIO::CopyWithXReversal(const NetworkIO &src) {
   do {
     StrideMap::Index y_index(b_index);
     do {
-      StrideMap::Index fwd_index(y_index);
-      StrideMap::Index rev_index(y_index);
-      rev_index.AddOffset(rev_index.MaxIndexOfDim(FD_WIDTH), FD_WIDTH);
-      do {
-        CopyTimeStepFrom(rev_index.t(), src, fwd_index.t());
-      } while (fwd_index.AddOffset(1, FD_WIDTH) && rev_index.AddOffset(-1, FD_WIDTH));
+      // Width is the contiguous dimension; no index validation is needed
+      // for each timestep within this already validated row.
+      const int width = y_index.MaxIndexOfDim(FD_WIDTH) + 1;
+      int fwd_t = y_index.t();
+      int rev_t = fwd_t + width - 1;
+      for (int x = 0; x < width; ++x) {
+        CopyTimeStepFrom(rev_t--, src, fwd_t++);
+      }
     } while (y_index.AddOffset(1, FD_HEIGHT));
   } while (b_index.AddOffset(1, FD_BATCH));
 }
@@ -958,11 +960,16 @@ void NetworkIO::CopyWithXYTranspose(const NetworkIO &src) {
     StrideMap::Index src_y_index(src_b_index);
     StrideMap::Index dest_x_index(dest_b_index);
     do {
-      StrideMap::Index src_x_index(src_y_index);
-      StrideMap::Index dest_y_index(dest_x_index);
-      do {
-        CopyTimeStepFrom(dest_y_index.t(), src, src_x_index.t());
-      } while (src_x_index.AddOffset(1, FD_WIDTH) && dest_y_index.AddOffset(1, FD_HEIGHT));
+      // The source row is contiguous; the transposed destination advances
+      // by its full packed row width, including any batch padding.
+      const int width = src_y_index.MaxIndexOfDim(FD_WIDTH) + 1;
+      const int dest_stride = stride_map_.Size(FD_WIDTH);
+      int src_t = src_y_index.t();
+      int dest_t = dest_x_index.t();
+      for (int x = 0; x < width; ++x) {
+        CopyTimeStepFrom(dest_t, src, src_t++);
+        dest_t += dest_stride;
+      }
     } while (src_y_index.AddOffset(1, FD_HEIGHT) && dest_x_index.AddOffset(1, FD_WIDTH));
   } while (src_b_index.AddOffset(1, FD_BATCH) && dest_b_index.AddOffset(1, FD_BATCH));
 }
